@@ -64,16 +64,18 @@ function spawn(b,rnd){const e=[];for(let i=0;i<16;i++)if(!b[i])e.push(i);if(!e.l
   const i=e[Math.floor(rnd()*e.length)];b[i]=rnd()<0.9?1:2;return i}
 function canMove(b,door){for(let d=0;d<4;d++)if(move(b,d,door).changed)return true;return false}
 let muted=false,ctx=null;
-function audio(){
+async function audio(){
   if(muted)return null;
   const AC=window.AudioContext||window.webkitAudioContext;
   if(!AC)return null;
-  if(!ctx)ctx=new AC();
-  if(ctx.state==='suspended')ctx.resume().catch(()=>{});
-  return ctx;
+  if(!ctx||ctx.state==='closed')ctx=new AC();
+  if(ctx.state==='suspended'||ctx.state==='interrupted'){
+    try{await ctx.resume()}catch(e){}
+  }
+  return ctx.state==='running'?ctx:null;
 }
-function sfxHit(hasMerge){
-  const c=audio();if(!c)return;
+async function sfxHit(hasMerge){
+  const c=await audio();if(!c)return;
   const now=c.currentTime;
   const osc=c.createOscillator(),g=c.createGain();
   osc.type='triangle';
@@ -94,8 +96,8 @@ function sfxHit(hasMerge){
     mOsc.start(now+0.02);mOsc.stop(now+0.125);
   }
 }
-function sfxExit(){
-  const c=audio();if(!c)return;
+async function sfxExit(){
+  const c=await audio();if(!c)return;
   const now=c.currentTime;
   [523.25,659.25,783.99].forEach((freq,idx)=>{
     const osc=c.createOscillator(),g=c.createGain();
@@ -109,8 +111,8 @@ function sfxExit(){
     osc.start(t);osc.stop(t+0.13);
   });
 }
-function sfxDoorShow(isOpen){
-  const c=audio();if(!c)return;
+async function sfxDoorShow(isOpen){
+  const c=await audio();if(!c)return;
   const now=c.currentTime;
   const notes=isOpen?[440,660]:[330,440];
   notes.forEach((freq,idx)=>{
@@ -124,8 +126,8 @@ function sfxDoorShow(isOpen){
     osc.start(t);osc.stop(t+0.095);
   });
 }
-function sfxDoorRetract(){
-  const c=audio();if(!c)return;
+async function sfxDoorRetract(){
+  const c=await audio();if(!c)return;
   const now=c.currentTime;
   const osc=c.createOscillator(),g=c.createGain();
   osc.type='triangle';
@@ -188,9 +190,9 @@ function play(dir){if(S.over)return;const r=move(S.b,dir,S.cur);if(!r.changed)re
  if(shown)setTimeout(()=>sfxDoorShow(false),40);
  if(opened)setTimeout(()=>sfxDoorShow(true),retracted?140:40);
  S.over=!canMove(S.b,S.cur);draw();if(S.over)record()}
-addEventListener('keydown',e=>{const d=['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].indexOf(e.key);if(d>=0&&e.target.tagName!='SELECT'){e.preventDefault();play(d)}});
+addEventListener('keydown',e=>{const d=['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].indexOf(e.key);if(d>=0&&e.target.tagName!='SELECT'){e.preventDefault();audio();play(d)}});
 let p=null;const w=$('wrap');
-w.addEventListener('pointerdown',e=>{p=[e.clientX,e.clientY];w.setPointerCapture(e.pointerId)});
+w.addEventListener('pointerdown',e=>{audio();p=[e.clientX,e.clientY];w.setPointerCapture(e.pointerId)});
 w.addEventListener('pointerup',e=>{if(!p)return;const x=e.clientX-p[0],y=e.clientY-p[1];p=null;if(Math.max(Math.abs(x),Math.abs(y))<24)return;play(Math.abs(x)>Math.abs(y)?(x<0?0:1):(y<0?2:3))});
 w.addEventListener('pointercancel',()=>p=null);
 $('new').onclick=start;
