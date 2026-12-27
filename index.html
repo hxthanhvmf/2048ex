@@ -37,7 +37,7 @@ button{background:var(--btn);color:var(--btnfg);border-color:var(--btn);cursor:p
 <div class="stats"><div>Điểm<b id="sc">0</b></div><div>Lượt<b id="mv">0</b></div><div>Khối đã thoát<b id="ex">0</b></div></div>
 <div id="msg" aria-live="polite"></div>
 <div id="wrap"><div id="grid"></div><div id="door" class="door" hidden></div><div id="old" class="door" hidden></div></div>
-<div class="row"><button id="new">Ván mới</button><button id="help" class="sub" aria-expanded="false" aria-controls="rules">Luật chơi</button></div>
+<div class="row"><button id="new">Ván mới</button><button id="mute" class="sub" aria-pressed="false">Âm thanh: Bật</button><button id="help" class="sub" aria-expanded="false" aria-controls="rules">Luật chơi</button></div>
 <p id="rules" hidden>Vuốt trên bàn cờ hoặc bấm phím mũi tên. Cứ 64 lượt có một cửa mới, ở vị trí khác cửa trước. Số trên ô xám đếm ngược đến lúc cửa mở (màu xanh). Vuốt về phía cửa thì khối đứng đầu hàng hoặc cột đó đi ra, không được cộng điểm. Cửa cũ chưa dùng sẽ chuyển đỏ, đếm ngược rồi biến mất.</p>
 <h2 style="font-size:17px">Thành tích</h2>
 <div class="tw"><table><thead><tr><th>Hạng</th><th>Điểm</th><th>Khối lớn nhất</th><th>Lượt</th><th>Đã thoát</th></tr></thead><tbody id="hist"></tbody></table></div>
@@ -63,13 +63,92 @@ function move(b,dir,door){
 function spawn(b,rnd){const e=[];for(let i=0;i<16;i++)if(!b[i])e.push(i);if(!e.length)return -1;
   const i=e[Math.floor(rnd()*e.length)];b[i]=rnd()<0.9?1:2;return i}
 function canMove(b,door){for(let d=0;d<4;d++)if(move(b,d,door).changed)return true;return false}
+let muted=false,ctx=null;
+function audio(){
+  if(muted)return null;
+  const AC=window.AudioContext||window.webkitAudioContext;
+  if(!AC)return null;
+  if(!ctx)ctx=new AC();
+  if(ctx.state==='suspended')ctx.resume().catch(()=>{});
+  return ctx;
+}
+function sfxHit(hasMerge){
+  const c=audio();if(!c)return;
+  const now=c.currentTime;
+  const osc=c.createOscillator(),g=c.createGain();
+  osc.type='triangle';
+  osc.frequency.setValueAtTime(170,now);
+  osc.frequency.exponentialRampToValueAtTime(62,now+0.075);
+  g.gain.setValueAtTime(0.18,now);
+  g.gain.exponentialRampToValueAtTime(0.001,now+0.08);
+  osc.connect(g);g.connect(c.destination);
+  osc.start(now);osc.stop(now+0.085);
+  if(hasMerge){
+    const mOsc=c.createOscillator(),mGain=c.createGain();
+    mOsc.type='sine';
+    mOsc.frequency.setValueAtTime(390,now+0.02);
+    mOsc.frequency.exponentialRampToValueAtTime(580,now+0.11);
+    mGain.gain.setValueAtTime(0.09,now+0.02);
+    mGain.gain.exponentialRampToValueAtTime(0.001,now+0.12);
+    mOsc.connect(mGain);mGain.connect(c.destination);
+    mOsc.start(now+0.02);mOsc.stop(now+0.125);
+  }
+}
+function sfxExit(){
+  const c=audio();if(!c)return;
+  const now=c.currentTime;
+  [523.25,659.25,783.99].forEach((freq,idx)=>{
+    const osc=c.createOscillator(),g=c.createGain();
+    const t=now+idx*0.045;
+    osc.type='sine';
+    osc.frequency.setValueAtTime(freq,t);
+    osc.frequency.exponentialRampToValueAtTime(freq*1.12,t+0.11);
+    g.gain.setValueAtTime(0.12,t);
+    g.gain.exponentialRampToValueAtTime(0.001,t+0.12);
+    osc.connect(g);g.connect(c.destination);
+    osc.start(t);osc.stop(t+0.13);
+  });
+}
+function sfxDoorShow(isOpen){
+  const c=audio();if(!c)return;
+  const now=c.currentTime;
+  const notes=isOpen?[440,660]:[330,440];
+  notes.forEach((freq,idx)=>{
+    const osc=c.createOscillator(),g=c.createGain();
+    const t=now+idx*0.06;
+    osc.type='sine';
+    osc.frequency.setValueAtTime(freq,t);
+    g.gain.setValueAtTime(0.11,t);
+    g.gain.exponentialRampToValueAtTime(0.001,t+0.09);
+    osc.connect(g);g.connect(c.destination);
+    osc.start(t);osc.stop(t+0.095);
+  });
+}
+function sfxDoorRetract(){
+  const c=audio();if(!c)return;
+  const now=c.currentTime;
+  const osc=c.createOscillator(),g=c.createGain();
+  osc.type='triangle';
+  osc.frequency.setValueAtTime(360,now);
+  osc.frequency.exponentialRampToValueAtTime(140,now+0.14);
+  g.gain.setValueAtTime(0.13,now);
+  g.gain.exponentialRampToValueAtTime(0.001,now+0.15);
+  osc.connect(g);g.connect(c.destination);
+  osc.start(now);osc.stop(now+0.155);
+}
 const $=id=>document.getElementById(id),NAMES=['trái','phải','trên','dưới'];
 const EVERY=64,WARN=5;
 let S,H=[];
 try{H=JSON.parse(localStorage.getItem('h2048v2'))||[]}catch(e){}
+try{muted=JSON.parse(localStorage.getItem('m2048'))||false}catch(e){}
 const rnd=Math.random;
 const top3=a=>a.sort((x,y)=>y.s-x.s||y.t-x.t||x.m-y.m).slice(0,3);
 function store(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
+function syncMute(){
+ const b=$('mute');
+ b.textContent=muted?'Âm thanh: Tắt':'Âm thanh: Bật';
+ b.setAttribute('aria-pressed',muted);
+}
 function record(){if(!S||S.rec||!S.score)return;S.rec=true;H=top3(H.concat({s:S.score,m:S.moves,t:2**Math.max(...S.b),x:S.ex}));store('h2048v2',H);hist()}
 function hist(){$('hist').innerHTML=H.map((r,i)=>`<tr><td>${['🥇','🥈','🥉'][i]}</td><td>${r.s}</td><td>${r.t}</td><td>${r.m}</td><td>${r.x}</td></tr>`).join('')||'<tr><td colspan="5" style="text-align:left">Chưa có thành tích. Hãy chơi một ván.</td></tr>'}
 function pick(last){let d;do d={side:rnd()*4|0,lane:rnd()*4|0};while(last&&d.side==last.side&&d.lane==last.lane);return d}
@@ -92,19 +171,33 @@ function draw(){
   S.cur?`CỬA ĐANG MỞ: ${where(S.cur)}.`:`Cửa tiếp theo sau ${left} lượt.`;
 }
 function play(dir){if(S.over)return;const r=move(S.b,dir,S.cur);if(!r.changed)return;
+ const hadCurBefore=Boolean(S.cur);
+ let retracted=false,shown=false,opened=false;
  S.b=r.b;S.score+=r.score;S.moves++;spawn(S.b,rnd);
- if(r.out){S.ex++;S.cur=null}
+ if(r.out){S.ex++;S.cur=null;retracted=true}
  const m=S.moves%EVERY;
- if(m==EVERY-WARN)S.nxt=S.last=pick(S.last);
- if(m==0){S.cur=S.nxt;S.nxt=null}
+ if(m==EVERY-WARN){S.nxt=S.last=pick(S.last);shown=true}
+ if(m==0){
+  if(hadCurBefore&&S.cur)retracted=true;
+  S.cur=S.nxt;S.nxt=null;
+  if(S.cur)opened=true;
+ }
+ if(r.out)sfxExit();
+ else sfxHit(r.merged.length>0);
+ if(retracted)setTimeout(sfxDoorRetract,r.out?90:40);
+ if(shown)setTimeout(()=>sfxDoorShow(false),40);
+ if(opened)setTimeout(()=>sfxDoorShow(true),retracted?140:40);
  S.over=!canMove(S.b,S.cur);draw();if(S.over)record()}
 addEventListener('keydown',e=>{const d=['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].indexOf(e.key);if(d>=0&&e.target.tagName!='SELECT'){e.preventDefault();play(d)}});
 let p=null;const w=$('wrap');
 w.addEventListener('pointerdown',e=>{p=[e.clientX,e.clientY];w.setPointerCapture(e.pointerId)});
 w.addEventListener('pointerup',e=>{if(!p)return;const x=e.clientX-p[0],y=e.clientY-p[1];p=null;if(Math.max(Math.abs(x),Math.abs(y))<24)return;play(Math.abs(x)>Math.abs(y)?(x<0?0:1):(y<0?2:3))});
 w.addEventListener('pointercancel',()=>p=null);
-$('new').onclick=start;$('help').onclick=()=>{const r=$('rules');r.hidden=!r.hidden;$('help').setAttribute('aria-expanded',!r.hidden);draw()};addEventListener('resize',draw);
+$('new').onclick=start;
+$('mute').onclick=()=>{muted=!muted;store('m2048',muted);syncMute();if(!muted)sfxDoorShow(false)};
+$('help').onclick=()=>{const r=$('rules');r.hidden=!r.hidden;$('help').setAttribute('aria-expanded',!r.hidden);draw()};addEventListener('resize',draw);
 H=top3(H);hist();
+syncMute();
 try{S=JSON.parse(localStorage.getItem('g2048'))}catch(e){}
 if(S&&S.b&&S.b.length==16)draw();else{S=null;start()}
 </script>
