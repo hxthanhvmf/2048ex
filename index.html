@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="2048 cửa thoát">
+<meta name="theme-color" content="#eef1f4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141a21" media="(prefers-color-scheme: dark)">
+<style>body{margin:0;padding-block:env(safe-area-inset-top,0) env(safe-area-inset-bottom,0);min-height:100vh}[hidden]{display:none!important}</style>
+<title>2048 cửa thoát</title>
+<style>
+/* một cột: số liệu, bàn cờ có viền cửa, cài đặt, lịch sử */
+:root{--bg:#eef1f4;--fg:#1c2733;--mut:#5b6977;--board:#c3ccd6;--cell:#dae0e7;--door:#0b8f6a;--btn:#1c2733;--btnfg:#fff;--f:"Be Vietnam Pro",system-ui,sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#141a21;--fg:#e6ebf0;--mut:#9aa8b6;--board:#2b3541;--cell:#374352;--door:#3fd3a5;--btn:#e6ebf0;--btnfg:#141a21;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#141a21;--fg:#e6ebf0;--mut:#9aa8b6;--board:#2b3541;--cell:#374352;--door:#3fd3a5;--btn:#e6ebf0;--btnfg:#141a21;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font:15px/1.5 var(--f)}
+main{max-width:420px;margin:auto;padding-block:16px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+h1{font-size:22px;margin:0 0 8px}
+.stats{display:flex;gap:20px;flex-wrap:wrap;font-variant-numeric:tabular-nums;color:var(--mut)}.stats b{display:block;font-size:20px;color:var(--fg)}
+#msg{min-height:3em;margin:8px 0;font-weight:700}
+#wrap{position:relative;padding:24px;touch-action:none;user-select:none;-webkit-user-select:none}
+#grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:8px;background:var(--board);border-radius:10px}
+.c{aspect-ratio:1;display:grid;place-items:center;background:var(--cell);border-radius:6px;font-weight:700;font-size:clamp(18px,7vw,28px)}
+.c.s{font-size:clamp(14px,5vw,21px)}
+.door{position:absolute;border-radius:6px;display:grid;place-items:center;color:#fff;font-weight:700;font-size:14px;line-height:1}
+.door.wait{background:#76818c}.door.open{background:#0b8f6a}.door.old{background:#c62f2f}
+.row{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:12px 0}
+button,select{font:inherit;border-radius:8px;border:1px solid var(--mut);padding:6px 12px;background:transparent;color:var(--fg)}
+button{background:var(--btn);color:var(--btnfg);border-color:var(--btn);cursor:pointer}
+.tw{overflow-x:auto}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}td,th{text-align:right;padding:4px 6px;border-bottom:1px solid var(--board)}
+#rules{color:var(--mut);margin:0 0 12px}button.sub{background:transparent;color:var(--fg);border-color:var(--mut)}
+</style>
+</head><body>
+<main>
+<h1>2048 cửa thoát</h1>
+<div class="stats"><div>Điểm<b id="sc">0</b></div><div>Lượt<b id="mv">0</b></div><div>Khối đã thoát<b id="ex">0</b></div></div>
+<div id="msg" aria-live="polite"></div>
+<div id="wrap"><div id="grid"></div><div id="door" class="door" hidden></div><div id="old" class="door" hidden></div></div>
+<div class="row"><button id="new">Ván mới</button><button id="help" class="sub" aria-expanded="false" aria-controls="rules">Luật chơi</button></div>
+<p id="rules" hidden>Vuốt trên bàn cờ hoặc bấm phím mũi tên. Cứ 64 lượt có một cửa mới, ở vị trí khác cửa trước. Số trên ô xám đếm ngược đến lúc cửa mở (màu xanh). Vuốt về phía cửa thì khối đứng đầu hàng hoặc cột đó đi ra, không được cộng điểm. Cửa cũ chưa dùng sẽ chuyển đỏ, đếm ngược rồi biến mất.</p>
+<h2 style="font-size:17px">Thành tích</h2>
+<div class="tw"><table><thead><tr><th>Hạng</th><th>Điểm</th><th>Khối lớn nhất</th><th>Lượt</th><th>Đã thoát</th></tr></thead><tbody id="hist"></tbody></table></div>
+</main>
+<script>
+// b: 16 ô, giá trị là số mũ (0 = trống). dir: 0 trái, 1 phải, 2 lên, 3 xuống
+const LINES=[0,1,2,3].map(d=>[0,1,2,3].map(k=>[0,1,2,3].map(i=>d==0?k*4+i:d==1?k*4+3-i:d==2?i*4+k:(3-i)*4+k)));
+function move(b,dir,door){
+  const n=b.slice(),trail=[];let changed=false,score=0,out=0,merged=[];
+  for(let k=0;k<4;k++){
+    const line=LINES[dir][k];
+    let v=line.map(i=>b[i]).filter(x=>x);
+    if(door&&door.side==dir&&door.lane==k&&v.length)out=v.shift(); // khối đầu hàng đi ra trước khi ghép
+    const r=[];
+    for(let i=0;i<v.length;i++){
+      if(i+1<v.length&&v[i]==v[i+1]){r.push(v[i]+1);score+=2**(v[i]+1);merged.push(line[r.length-1]);i++}
+      else r.push(v[i]);
+    }
+    for(let i=0;i<4;i++){const x=r[i]||0;if(n[line[i]]!=x){n[line[i]]=x;changed=true}}
+  }
+  return {b:n,changed:changed||out>0,score,out,merged};
+}
+function spawn(b,rnd){const e=[];for(let i=0;i<16;i++)if(!b[i])e.push(i);if(!e.length)return -1;
+  const i=e[Math.floor(rnd()*e.length)];b[i]=rnd()<0.9?1:2;return i}
+function canMove(b,door){for(let d=0;d<4;d++)if(move(b,d,door).changed)return true;return false}
+const $=id=>document.getElementById(id),NAMES=['trái','phải','trên','dưới'];
+const EVERY=64,WARN=5;
+let S,H=[];
+try{H=JSON.parse(localStorage.getItem('h2048v2'))||[]}catch(e){}
+const rnd=Math.random;
+const top3=a=>a.sort((x,y)=>y.s-x.s||y.t-x.t||x.m-y.m).slice(0,3);
+function store(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
+function record(){if(!S||S.rec||!S.score)return;S.rec=true;H=top3(H.concat({s:S.score,m:S.moves,t:2**Math.max(...S.b),x:S.ex}));store('h2048v2',H);hist()}
+function hist(){$('hist').innerHTML=H.map((r,i)=>`<tr><td>${['🥇','🥈','🥉'][i]}</td><td>${r.s}</td><td>${r.t}</td><td>${r.m}</td><td>${r.x}</td></tr>`).join('')||'<tr><td colspan="5" style="text-align:left">Chưa có thành tích. Hãy chơi một ván.</td></tr>'}
+function pick(last){let d;do d={side:rnd()*4|0,lane:rnd()*4|0};while(last&&d.side==last.side&&d.lane==last.lane);return d}
+function start(){record();S={b:Array(16).fill(0),score:0,moves:0,ex:0,cur:null,nxt:null,last:null,over:false,rec:false};spawn(S.b,rnd);spawn(S.b,rnd);draw()}
+function place(el,door,cls,text){el.hidden=!door;if(!door)return;const {side,lane}=door,g=$('grid'),cell=g.children[side<2?lane*4:lane];
+ el.className='door '+cls;el.textContent=text;el.style.cssText='';
+ if(side<2){el.style.width='20px';el.style.top=cell.offsetTop+'px';el.style.height=cell.offsetHeight+'px';el.style[side?'right':'left']='2px'}
+ else{el.style.height='20px';el.style.left=cell.offsetLeft+'px';el.style.width=cell.offsetWidth+'px';el.style[side==2?'top':'bottom']='2px'}}
+const where=d=>`phía ${NAMES[d.side]}, ${d.side<2?'hàng':'cột'} ${d.lane+1}`;
+function draw(){
+ store('g2048',S);
+ $('grid').innerHTML=S.b.map(v=>{if(!v)return'<div class="c"></div>';const n=2**v,h=(215-v*23+360)%360,l=v<4?84-v*4:52-Math.min(v,11);
+  return `<div class="c${n>999?' s':''}" style="background:hsl(${h} 55% ${l}%);color:${l>60?'#14202b':'#fff'}">${n}</div>`}).join('');
+ $('sc').textContent=S.score;$('mv').textContent=S.moves;$('ex').textContent=S.ex;
+ const left=EVERY-S.moves%EVERY,n=S.over?null:S.nxt;
+ place($('door'),n||(S.over?null:S.cur),n?'wait':'open',n?left:'');
+ place($('old'),n?S.cur:null,'old',left);
+ $('msg').textContent=S.over?'Hết nước đi. Bấm "Ván mới" để chơi lại.':
+  n?`Cửa mới mở sau ${left} lượt: ${where(n)}.`+(S.cur?' Cửa cũ sắp đóng.':''):
+  S.cur?`CỬA ĐANG MỞ: ${where(S.cur)}.`:`Cửa tiếp theo sau ${left} lượt.`;
+}
+function play(dir){if(S.over)return;const r=move(S.b,dir,S.cur);if(!r.changed)return;
+ S.b=r.b;S.score+=r.score;S.moves++;spawn(S.b,rnd);
+ if(r.out){S.ex++;S.cur=null}
+ const m=S.moves%EVERY;
+ if(m==EVERY-WARN)S.nxt=S.last=pick(S.last);
+ if(m==0){S.cur=S.nxt;S.nxt=null}
+ S.over=!canMove(S.b,S.cur);draw();if(S.over)record()}
+addEventListener('keydown',e=>{const d=['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].indexOf(e.key);if(d>=0&&e.target.tagName!='SELECT'){e.preventDefault();play(d)}});
+let p=null;const w=$('wrap');
+w.addEventListener('pointerdown',e=>{p=[e.clientX,e.clientY];w.setPointerCapture(e.pointerId)});
+w.addEventListener('pointerup',e=>{if(!p)return;const x=e.clientX-p[0],y=e.clientY-p[1];p=null;if(Math.max(Math.abs(x),Math.abs(y))<24)return;play(Math.abs(x)>Math.abs(y)?(x<0?0:1):(y<0?2:3))});
+w.addEventListener('pointercancel',()=>p=null);
+$('new').onclick=start;$('help').onclick=()=>{const r=$('rules');r.hidden=!r.hidden;$('help').setAttribute('aria-expanded',!r.hidden);draw()};addEventListener('resize',draw);
+H=top3(H);hist();
+try{S=JSON.parse(localStorage.getItem('g2048'))}catch(e){}
+if(S&&S.b&&S.b.length==16)draw();else{S=null;start()}
+</script>
+
+<script>if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js')</script>
+</body></html>
