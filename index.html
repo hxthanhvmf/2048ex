@@ -202,5 +202,5 @@ try{S=JSON.parse(localStorage.getItem('g2048'))}catch(e){}
 if(S&&S.b&&S.b.length==16)draw();else{S=null;start()}
 </script>
 
-<script>if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js')</script>
+<script>if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(reg=>reg.update()).catch(err=>console.warn('Không thể kiểm tra cập nhật ứng dụng:',err))</script>
 </body></html>
